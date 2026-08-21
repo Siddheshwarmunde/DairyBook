@@ -1,0 +1,34 @@
+services:
+  postgres:
+    image: postgres:17
+    container_name: dairybook-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: dairybook
+      POSTGRES_USER: dairybook
+      POSTGRES_PASSWORD: dairybook_dev_password
+    ports:
+      - "5434:5432"
+    volumes:
+      - dairybook_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dairybook -d dairybook"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  pgadmin:
+    image: dpage/pgadmin4
+    container_name: dairybook-pgadmin
+    restart: unless-stopped
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@gmail.com
+      PGADMIN_DEFAULT_PASSWORD: admin_dev_password
+    ports:
+      - "5050:80"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  dairybook_postgres_data:
