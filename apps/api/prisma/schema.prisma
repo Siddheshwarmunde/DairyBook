@@ -1,13 +1,262 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-// Get a free hosted Postgres database in seconds: `npx create-db`
-
 generator client {
-  provider = "prisma-client"
-  output   = "../generated/prisma"
+  provider     = "prisma-client"
+  output       = "../generated/prisma"
+  moduleFormat = "cjs"
 }
 
 datasource db {
   provider = "postgresql"
+}
+
+enum UserStatus {
+  ACTIVE
+  INVITED
+  SUSPENDED
+  DISABLED
+}
+
+enum TenantStatus {
+  ACTIVE
+  SUSPENDED
+  TRIAL
+}
+
+enum RoleType {
+  PLATFORM
+  TENANT
+}
+
+enum MilkSalePaymentStatus {
+  UNPAID
+  PARTIAL
+  PAID
+}
+
+enum PaymentMethod {
+  CASH
+  UPI
+  BANK_TRANSFER
+  CHEQUE
+  OTHER
+}
+
+model Tenant {
+  id          String       @id @default(uuid())
+  name        String
+  slug        String       @unique
+  status      TenantStatus @default(TRIAL)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  memberships     TenantMembership[]
+  customers       Customer[]
+  animals         Animal[]
+  milkCollections MilkCollection[]
+  milkSales       MilkSale[]
+  payments        Payment[]
+  auditLogs       AuditLog[]
+
+  @@index([status])
+}
+
+model User {
+  id            String             @id @default(uuid())
+  email         String             @unique
+  passwordHash  String
+  firstName     String
+  lastName      String?
+  status        UserStatus         @default(ACTIVE)
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+
+  memberships   TenantMembership[]
+  platformRoles UserPlatformRole[]
+  auditLogs     AuditLog[]
+
+  @@index([status])
+}
+
+model Role {
+  id            String   @id @default(uuid())
+  name          String
+  description   String?
+  type          RoleType
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  memberships   TenantMembership[]
+  platformUsers UserPlatformRole[]
+
+  @@unique([name, type])
+}
+
+model TenantMembership {
+  id        String   @id @default(uuid())
+  tenantId  String
+  userId    String
+  roleId    String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role   Role   @relation(fields: [roleId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, userId])
+  @@index([tenantId])
+  @@index([userId])
+  @@index([roleId])
+}
+
+model Customer {
+  id        String   @id @default(uuid())
+  tenantId  String
+  name      String
+  phone     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  milkSales MilkSale[]
+  payments  Payment[]
+
+  @@index([tenantId])
+  @@index([tenantId, name])
+}
+
+model Animal {
+  id          String   @id @default(uuid())
+  tenantId    String
+  tagNumber   String
+  name        String?
+  type        String
+  breed       String?
+  gender      String
+  dateOfBirth DateTime?
+  status      String   @default("ACTIVE")
+  notes       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  milkCollections MilkCollection[]
+
+  @@unique([tenantId, tagNumber])
+  @@index([tenantId])
+  @@index([tenantId, status])
+}
+
+model MilkCollection {
+  id        String   @id @default(uuid())
+  tenantId  String
+  animalId  String
+
+  collectionDate DateTime
+  session        String
+
+  quantityLitres Decimal
+  fat            Decimal?
+  snf            Decimal?
+  ratePerLitre   Decimal?
+  amount         Decimal?
+
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  animal Animal @relation(fields: [animalId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, animalId, collectionDate, session])
+  @@index([tenantId])
+  @@index([tenantId, collectionDate])
+  @@index([tenantId, animalId])
+  @@index([animalId, collectionDate])
+}
+
+model MilkSale {
+  id         String                 @id @default(uuid())
+  tenantId   String
+  customerId String
+
+  saleDate DateTime
+
+  quantityLitres Decimal
+  ratePerLitre   Decimal
+  amount         Decimal
+
+  paymentStatus MilkSalePaymentStatus @default(UNPAID)
+
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  payments Payment[]
+
+  @@index([tenantId])
+  @@index([tenantId, saleDate])
+  @@index([tenantId, customerId])
+  @@index([customerId, saleDate])
+}
+
+model Payment {
+  id          String        @id @default(uuid())
+  tenantId    String
+  customerId  String
+  milkSaleId  String?
+
+  paymentDate DateTime
+  amount      Decimal
+  method      PaymentMethod
+  reference   String?
+  notes       String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customer Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  milkSale MilkSale? @relation(fields: [milkSaleId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId])
+  @@index([tenantId, customerId])
+  @@index([tenantId, paymentDate])
+  @@index([customerId, paymentDate])
+  @@index([milkSaleId])
+}
+
+model UserPlatformRole {
+  id        String   @id @default(uuid())
+  userId    String
+  roleId    String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, roleId])
+  @@index([userId])
+  @@index([roleId])
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  tenantId  String?
+  userId    String?
+  action    String
+  entity    String
+  entityId  String?
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId])
+  @@index([userId])
+  @@index([entity, entityId])
+  @@index([createdAt])
 }
